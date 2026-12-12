@@ -1,0 +1,8 @@
+node_modules
+dist
+target
+docs
+.git
+.qa
+src/rays.wasm
+*.log
