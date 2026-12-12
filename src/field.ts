@@ -1,6 +1,10 @@
 import type { Paths } from './physics'
 import wasm from './rays.wasm?url'
 export type Params = {
+  mode: 'image' | 'paths'
+  rings: boolean
+  beams: number
+  bend: number
   inclination: number
   roll: number
   zoom: number
@@ -17,6 +21,10 @@ export type Params = {
   gas: boolean
 }
 export const initial: Params = {
+  mode: 'image',
+  rings: false,
+  beams: 9,
+  bend: 50,
   inclination: 79,
   roll: 10,
   zoom: 1,
@@ -101,7 +109,11 @@ export async function paths(): Promise<Paths> {
   const columns = engine.columns(),
     steps = engine.steps(),
     addr = engine.rays()
-  return { columns, steps, data: new Float32Array(engine.memory.buffer, addr, columns * (steps + 2)).slice() }
+  return {
+    columns,
+    steps,
+    data: new Float32Array(engine.memory.buffer, addr, columns * (steps + 2)).slice(),
+  }
 }
 // A reproducible plate of point sources, blurred giants and diffuse dust.
 // Sky coordinates repeat around longitude. No scientific survey imagery.

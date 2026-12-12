@@ -2,6 +2,9 @@ import './style.css'
 import {
   createIcons,
   Aperture,
+  Route,
+  Shuffle,
+  Undo2,
   BookOpen,
   Check,
   ChevronDown,
@@ -25,6 +28,9 @@ import {
 import { initial, palettes, paths, preset, type Params } from './field'
 import { bc, scale, probe, orbit, type Paths } from './physics'
 import { renderer, type Renderer } from './render'
+import { randomScene, type Scope } from './randomize'
+import { rayDiagram, featuredImpact } from './paths'
+import { ringLayer } from './rings'
 import { guide } from './guide'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -33,6 +39,9 @@ const icons = () =>
   createIcons({
     icons: {
       Aperture,
+      Route,
+      Shuffle,
+      Undo2,
       BookOpen,
       Check,
       ChevronDown,
@@ -57,6 +66,8 @@ const icons = () =>
 const button = (id: string, label: string, symbol: string) =>
   `<button type="button" class="icon" id="${id}" title="${label}" aria-label="${label}">${icon(symbol)}</button>`
 const sliders = {
+  beams: ['Rays per side', 3, 18, 1, ''],
+  bend: ['Critical proximity', 0, 100, 1, '%'],
   inclination: ['Inclination', 0, 89, 1, '°'],
   roll: ['Camera roll', -90, 90, 1, '°'],
   zoom: ['Magnification', 0.55, 1.8, 0.01, '×'],
@@ -72,7 +83,7 @@ const sliders = {
 type Key = keyof typeof sliders
 const keys = Object.keys(sliders) as Key[]
 const groups: Key[][] = [
-  ['inclination', 'roll', 'zoom', 'mass'],
+  ['beams', 'bend', 'inclination', 'roll', 'zoom', 'mass'],
   ['edge', 'outer', 'contrast', 'boost'],
   ['exposure', 'bloom', 'stars'],
 ]
@@ -101,7 +112,8 @@ ${button('expand', 'Focus mode (F)', 'maximize-2')}
 </div>
 <div id="guides" hidden><div class="critical"><span>Critical curve · 5.196 rɢ</span></div></div>
 <div id="probe" hidden></div><div class="focusbar" hidden>${button('shrink', 'Leave focus mode (F)', 'minimize-2')}</div>
-<div class="interaction"><span>${icon('move')} Drag to orbit</span><em></em><span>Scroll to zoom</span></div>
+<div id="legend" hidden><span>Escapes</span><span>Captured</span><span>Near critical</span></div>
+<div class="interaction" id="gestures"><span>${icon('move')} Drag to orbit</span><em></em><span>Scroll to zoom</span></div>
 <div class="transport">
  <button id="play" class="round" title="Pause (Space)" aria-label="Pause">${icon('pause')}</button>
  <label id="rate"><select aria-label="Animation speed" id="speed">${[0.25, 0.5, 1, 2, 4].map((v) => `<option value="${v}">${v}×</option>`).join('')}</select>${icon('chevron-down')}</label>
@@ -117,7 +129,16 @@ ${button('expand', 'Focus mode (F)', 'maximize-2')}
 </section>
 <aside aria-label="Studio controls">
  <div class="presets">
- <div class="line"><h2>Presets</h2>${button('save', 'Save custom preset', 'save')}</div>
+ <div class="switcher" role="group" aria-label="Visualization">
+<button id="mode-image" title="Black hole image (L)">${icon('aperture')}Image</button>
+<button id="mode-paths" title="Trace light paths (L)">${icon('route')}Light paths</button>
+</div>
+<div class="line"><h2>Presets</h2>
+<div class="shuffle">
+<button id="shuffle" title="Randomize (S)">${icon('shuffle')}<span id="shuffleName">Shuffle</span></button>
+<label title="Choose what to randomize"><select id="scope" aria-label="Randomize settings"><option value="scene">Full scene</option><option value="camera">Camera</option><option value="disk">Disk</option><option value="light">Light</option><option value="rays" id="rayScope">Rays</option></select>${icon('chevron-down')}</label>
+</div>
+${button('undo', 'Undo shuffle', 'undo-2')}${button('save', 'Save custom preset', 'save')}</div>
  <div class="tiles">${preset.map((p, i) => `<button class="tile" id="preset${i}" aria-label="${p.name}" aria-pressed="false"><canvas id="thumb${i}"></canvas><span>${p.name}</span><b>${icon('check')}</b></button>`).join('')}</div>
  <button id="saved" hidden>${icon('aperture')}My preset</button>
  </div>
@@ -128,7 +149,7 @@ ${button('expand', 'Focus mode (F)', 'maximize-2')}
      (keys, i) => `<div id="group${i}" class="group" ${i === 0 ? '' : 'hidden'}>
  ${i === 2 ? `<div class="color"><p>Color palette <span id="paletteName"></span></p><div>${palettes.map(([name, first, second, third], j) => `<button id="hue${j}" aria-label="${name}" title="${name}" style="background:linear-gradient(115deg,${first},${second} 65%,${third})"></button>`).join('')}</div></div>` : ''}
  ${keys.map(slider).join('')}
- ${i === 0 ? toggle('guide', 'Critical curve') : i === 1 ? toggle('gas', 'Accretion disk') : ''}
+ ${i === 0 ? toggle('diskRings', 'Lensed rings') + toggle('guide', 'Critical curve') + `<p id="pathTip" hidden></p>` : i === 1 ? toggle('gas', 'Accretion disk') : ''}
  </div>`,
    )
    .join('')}
@@ -143,11 +164,13 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 let playing = !reduced,
   phase = 0.6,
   last = 0,
-  dirty = true,
   selected = 0,
   focus = false,
   overlay = false,
   p = { ...initial }
+let diagram: Renderer
+let rings: ReturnType<typeof ringLayer>
+let undo: { p: Params; selected: number; phase: number } | undefined
 let r: Renderer
 let table: Paths
 let target = [0.68, 0.5]
@@ -167,7 +190,11 @@ function safeRead(value: string | null): Params | null {
     )
       return null
     const result = { ...initial, palette: obj.palette, gas: obj.gas, speed: obj.speed }
+    if (obj.mode === 'paths') result.mode = 'paths'
+    result.rings = obj.rings === true
     for (const k of keys) {
+      if ((k === 'beams' || k === 'bend') && obj[k] === undefined) continue
+      if ((k === 'beams' || k === 'bend') && !Number.isInteger(obj[k])) return null
       const [_, min, max] = sliders[k]
       if (!Number.isFinite(obj[k]) || obj[k] < min || obj[k] > max) return null
       result[k] = obj[k]
@@ -184,7 +211,16 @@ try {
   /* Storage optional. */
 }
 function loadLink() {
-  if (location.hash.startsWith('#scene=')) {
+  undo = undefined
+  const hash = new URLSearchParams(location.hash.slice(1))
+  const mode = hash.has('paths') || hash.get('mode') === 'paths' ? 'paths' : 'image'
+  if (/^\d{1,10}$/.test(hash.get('seed') || '')) {
+    p = randomScene({ ...initial, mode }, Number(hash.get('seed')), 'scene', palettes.length)
+    selected = -1
+  } else if (hash.has('paths') || hash.has('image') || hash.has('rings')) {
+    p = { ...initial, mode, rings: hash.has('rings') }
+    selected = 0
+  } else if (location.hash.startsWith('#scene=')) {
     try {
       const shared = safeRead(atob(location.hash.slice(7)))
       if (shared) {
@@ -209,7 +245,7 @@ function toast(text: string) {
   notice = window.setTimeout(() => ($('toast').hidden = true), 2500)
 }
 function inspect() {
-  if (!overlay || !table) return
+  if (!overlay || !table || p.mode === 'paths') return
   const w = panel.clientWidth,
     h = panel.clientHeight,
     k = scale(w, h, p.zoom)
@@ -236,7 +272,8 @@ function update() {
     el.setAttribute('aria-valuetext', label)
   }
   for (let i = 0; i < 4; i++) $('preset' + i).setAttribute('aria-pressed', String(selected === i))
-  for (let i = 0; i < palettes.length; i++) $('hue' + i).setAttribute('aria-pressed', String(p.palette === i))
+  for (let i = 0; i < palettes.length; i++)
+    $('hue' + i).setAttribute('aria-pressed', String(p.palette === i))
   $('paletteName').textContent = palettes[p.palette][0]
   $('saved').hidden = !saved
   $('saved').setAttribute('aria-pressed', String(selected === 4))
@@ -244,7 +281,24 @@ function update() {
   $<HTMLSelectElement>('speed').value = String(p.speed)
   $<HTMLInputElement>('guide').checked = overlay
   $<HTMLInputElement>('gas').checked = p.gas
-  $('guides').hidden = $('probe').hidden = !overlay
+  const light = p.mode === 'paths'
+  $('guides').hidden = $('probe').hidden = !overlay || light
+  panel.classList.toggle('diagram', light)
+  $('grid').hidden = $('gestures').hidden = light
+  $('legend').hidden = $('pathTip').hidden = !light
+  $('pathTip').textContent =
+    'The violet pair passes at b = ' +
+    featuredImpact(p.bend).toFixed(5) +
+    ' rɢ. Push proximity to 100% to watch it spiral toward the dashed orbit.'
+  $('mode-image').setAttribute('aria-pressed', String(!light))
+  $('mode-paths').setAttribute('aria-pressed', String(light))
+  for (const id of ['diskRings', 'guide', 'contrast', 'boost']) $(id).closest('label')!.hidden = light
+  for (const id of ['beams', 'bend']) $(id).closest('label')!.hidden = !light
+  $<HTMLInputElement>('diskRings').checked = p.rings
+  $('rayScope').hidden = !light
+  if (!light && scope.value === 'rays') scope.value = 'scene'
+  $('shuffleName').textContent = scope.value === 'scene' ? 'Shuffle' : scope.selectedOptions[0].text
+  $<HTMLButtonElement>('undo').disabled = !undo
   inspect()
   $('grid').setAttribute('aria-pressed', String(overlay))
   const { seconds, horizonKm } = orbit(p.mass, p.edge)
@@ -257,20 +311,22 @@ function update() {
     $('play').innerHTML = icon(playing ? 'pause' : 'play')
     icons()
   }
-  $('status').textContent = playing ? 'Live' : 'Paused'
+  $('status').textContent = playing ? (light || p.gas ? 'Live' : 'Still') : 'Paused'
   const title = playing ? 'Pause' : 'Play'
   $('play').title = title + ' (Space)'
   $('play').setAttribute('aria-label', title)
-  dirty = true
+  invalidate()
 }
 function change(key: Key, value: number) {
   const [, min, max, step] = sliders[key]
   p[key] = clamp(Math.round(value / step) * step, min, max)
-  dirty = true
 }
 function choose(index: number) {
   selected = index
-  p = { ...(index === 4 && saved ? saved : (preset[index]?.values ?? initial)) }
+  p =
+    index === 4 && saved
+      ? { ...saved }
+      : { ...(preset[index]?.values ?? initial), mode: p.mode, rings: p.rings }
   phase = 0.6
   update()
 }
@@ -293,6 +349,30 @@ function tab(i: number) {
 }
 tabs.forEach((_, i) => ($('tab' + i).onclick = () => tab(i)))
 tab(0)
+const scope = $<HTMLSelectElement>('scope')
+scope.onchange = update
+$('shuffle').onclick = () => {
+  undo = { p: { ...p }, selected, phase }
+  p = randomScene(p, crypto.getRandomValues(new Uint32Array(1))[0], scope.value as Scope, palettes.length)
+  selected = -1
+  update()
+}
+$('undo').onclick = () => {
+  if (!undo) return
+  ;({ p, selected, phase } = undo)
+  undo = undefined
+  update()
+}
+for (const mode of ['image', 'paths'] as const)
+  $('mode-' + mode).onclick = () => {
+    p.mode = mode
+    tab(0)
+    update()
+  }
+$('diskRings').onchange = () => {
+  p.rings = !p.rings
+  update()
+}
 $('reset').onclick = () => {
   choose(selected < 0 ? 0 : selected)
   toast('Scene reset')
@@ -337,6 +417,7 @@ $('save').onclick = () => {
 function show(heading: string, body: string) {
   $('modalHeading').textContent = heading
   $('paper').innerHTML = body
+  clearTimeout(timer)
   modal.showModal()
   $('paper').scrollTop = 0
   icons()
@@ -360,7 +441,7 @@ $('expand').onclick = $('shrink').onclick = () => {
   focus = !focus
   document.body.classList.toggle('focus', focus)
   document.querySelector<HTMLElement>('.focusbar')!.hidden = !focus
-  dirty = true
+  invalidate()
 }
 $('close').onclick = () => modal.close()
 modal.onclick = (e) => {
@@ -369,16 +450,43 @@ modal.onclick = (e) => {
 $('learn').onclick = () =>
   show(
     'Field guide',
-    guide((r?.mode ?? 'Loading') + (table?.columns === 897 ? ' · Portable solver' : ' · Rust/Wasm')),
+    guide(
+      (p.mode === 'paths' ? 'Light paths' : (r?.mode ?? 'Loading')) +
+        (table?.columns === 897 ? ' · Portable solver' : ' · Rust/Wasm'),
+    ),
   )
 $('export').onclick = () => {
-  if (!r) {
+  if (!r || !diagram) {
     toast('The renderer is still starting.')
     return
   }
+  // Keep the live crop still behind the dialog while reusing its renderer.
+  if (raf) {
+    cancelAnimationFrame(raf)
+    draw(performance.now())
+  }
+  const source = active()
+  const freeze = document.createElement('canvas')
+  freeze.width = source.canvas.width
+  freeze.height = source.canvas.height
+  const frozen = freeze.getContext('2d')!
+  frozen.drawImage(source.canvas, 0, 0)
+  if (sky.children.length > 1) frozen.drawImage(sky.children[1] as HTMLCanvasElement, 0, 0)
+  sky.replaceChildren(freeze)
+  function artwork(w: number, h: number) {
+    source.render(w, h, p, phase)
+    if (p.mode === 'paths' || !p.rings) return source.canvas
+    const copy = document.createElement('canvas')
+    copy.width = w
+    copy.height = h
+    const ctx = copy.getContext('2d')!
+    ctx.drawImage(source.canvas, 0, 0)
+    ctx.drawImage(rings(w, h, p), 0, 0)
+    return copy
+  }
   show(
     'Export artwork',
-    `<p>Save a clean PNG without controls or guides. The preview matches the selected crop.</p><canvas id="proof"></canvas><label for="format">Image size</label><select id="format"><option value="1920,1080">Landscape · 1920 × 1080</option><option value="1080,1920">Portrait · 1080 × 1920</option><option value="1600,1600">Square · 1600 × 1600</option>${r.mode === 'WebGL 2' ? '<option value="3840,2160">4K · 3840 × 2160</option>' : ''}</select><button class="primary" id="download">${icon('download')}Download PNG</button>`,
+    `<p>Save a clean PNG without controls or guides. The preview matches the selected crop.</p><canvas id="proof"></canvas><label for="format">Image size</label><select id="format"><option value="1920,1080">Landscape · 1920 × 1080</option><option value="1080,1920">Portrait · 1080 × 1920</option><option value="1600,1600">Square · 1600 × 1600</option>${r.mode === 'WebGL 2' || p.mode === 'paths' ? '<option value="3840,2160">4K · 3840 × 2160</option>' : ''}</select><button class="primary" id="download">${icon('download')}Download PNG</button>`,
   )
   const dimensions = () => $<HTMLSelectElement>('format').value.split(',').map(Number)
   function preview() {
@@ -387,8 +495,7 @@ $('export').onclick = () => {
       proof = $<HTMLCanvasElement>('proof')
     proof.width = Math.round(w * ratio)
     proof.height = Math.round(h * ratio)
-    r.render(proof.width, proof.height, p, phase)
-    proof.getContext('2d')!.drawImage(r.canvas, 0, 0)
+    proof.getContext('2d')!.drawImage(artwork(proof.width, proof.height), 0, 0)
   }
   $('format').onchange = preview
   preview()
@@ -399,14 +506,15 @@ $('export').onclick = () => {
     down.textContent = 'Rendering…'
     setTimeout(() => {
       try {
-        r.render(w, h, p, phase)
-        r.canvas.toBlob((blob) => {
+        if (!modal.open) return
+        artwork(w, h).toBlob((blob) => {
           if (blob) {
             const url = URL.createObjectURL(blob),
               a = document.createElement('a')
             a.href = url
             a.download =
               'photonfall-' +
+              (p.mode === 'paths' ? 'paths-' : '') +
               $('sceneName').textContent?.toLowerCase().replaceAll(' ', '-') +
               '-' +
               w +
@@ -427,7 +535,7 @@ $('export').onclick = () => {
 }
 modal.onclose = () => {
   last = 0
-  dirty = true
+  invalidate()
 }
 const fingers = new Map<number, [number, number]>()
 let dragStart: Params
@@ -438,7 +546,7 @@ const gap = () => {
   return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1
 }
 function point(e: PointerEvent) {
-  if (!overlay) return
+  if (!overlay || p.mode === 'paths') return
   const rect = sky.getBoundingClientRect()
   target = [(e.clientX - rect.x) / rect.width, (e.clientY - rect.y) / rect.height]
   inspect()
@@ -489,7 +597,9 @@ window.addEventListener('keydown', (e) => {
     $('play').click()
   }
   if (key === 'f' || (key === 'escape' && focus)) $('expand').click()
-  if (key === 'g') $('grid').click()
+  if (key === 'l') $(p.mode === 'paths' ? 'mode-image' : 'mode-paths').click()
+  if (key === 's' && !e.repeat) $('shuffle').click()
+  if (key === 'g' && p.mode === 'image') $('grid').click()
   if (key === 'r') $('reset').click()
   if (key === '+' || key === '=') $('plus').click()
   if (key === '-') $('minus').click()
@@ -502,31 +612,53 @@ window.addEventListener('keydown', (e) => {
   }
   if (/^[1-4]$/.test(key)) choose(Number(key) - 1)
 })
-new ResizeObserver(() => {
-  dirty = true
-  inspect()
-}).observe(panel)
-function frameOnce(now: number) {
-  if (modal.open || document.hidden) {
-    last = 0
-    return
-  }
-  const cpu = r.mode === 'CPU'
-  const dt = now - last
-  if (!dirty && (!playing || !p.gas || dt < (cpu ? 150 : 31))) return
-  if (playing && last) phase += Math.min(0.25, dt / 1000) * 0.2 * p.speed
-  last = now
-  dirty = false
+let raf = 0,
+  timer = 0
+function active() {
+  return p.mode === 'paths' ? diagram : r
+}
+function invalidate() {
+  clearTimeout(timer)
+  if (r && !raf && !document.hidden && !modal.open) raf = requestAnimationFrame(draw)
+}
+function draw(now: number) {
+  raf = 0
+  if (document.hidden || modal.open) return
+  const started = performance.now()
+  const source = active()
+  const image = p.mode === 'image'
+  const animate = playing && (!image || p.gas)
+  const cpu = image && source.mode === 'CPU'
+  if (animate && last) phase += Math.min(0.25, (now - last) / 1000) * 0.2 * p.speed
+  last = animate ? now : 0
   const w = panel.clientWidth,
     h = panel.clientHeight
-  const ratio = Math.min(
-    window.devicePixelRatio || 1,
-    Math.sqrt((cpu ? (playing ? 235000 : 840000) : w < 700 ? 670000 : 1750000) / (w * h)),
-  )
-  const diameter = 2 * bc * scale(w, h, p.zoom)
-  $('guides').style.width = diameter + 'px'
-  r.render(Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)), p, phase)
+  const budget = cpu ? (animate ? 235000 : 840000) : w < 700 ? 670000 : 1750000
+  const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(budget / (w * h)))
+  const width = Math.max(1, Math.round(w * ratio)),
+    height = Math.max(1, Math.round(h * ratio))
+  if (overlay && image) $('guides').style.width = 2 * bc * scale(w, h, p.zoom) + 'px'
+  source.render(width, height, p, phase)
+  if (sky.firstChild !== source.canvas) sky.replaceChildren(source.canvas)
+  if (image && p.rings) {
+    const layer = rings(width, height, p)
+    if (!layer.isConnected) sky.append(layer)
+  } else if (sky.children.length > 1) sky.lastChild?.remove()
+  if (animate) {
+    // Sleep until shortly before the next frame. User input wakes us immediately.
+    const delay = (cpu ? 150 : 33) - (performance.now() - started) - 4
+    timer = window.setTimeout(invalidate, Math.max(0, delay))
+  }
 }
+new ResizeObserver(() => {
+  invalidate()
+  inspect()
+}).observe(panel)
+document.addEventListener('visibilitychange', () => {
+  cancelAnimationFrame(raf)
+  raf = last = 0
+  invalidate()
+})
 async function start() {
   update()
   table = await paths().catch(async () => {
@@ -545,38 +677,16 @@ async function start() {
     }
   }
   previews()
-  // Export and preview resizing use a back buffer to avoid disturbing the live image.
-  const display = document.createElement('canvas'),
-    ctx = display.getContext('2d')!
-  display.setAttribute('aria-hidden', 'true')
-  sky.replaceChildren(display)
-  const live = r
-  const fresh = () => {
-    dirty = true
-    last = 0
-  }
-  live.canvas.addEventListener('webglcontextlost', (e) => {
+  diagram = rayDiagram(table)
+  rings = ringLayer(table)
+  r.canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     r = renderer(table, true)
-    fresh()
+    last = 0
+    invalidate()
     toast('Switched to CPU rendering')
   })
-  function draw(now: number) {
-    if (!document.hidden && !modal.open) {
-      const before = dirty
-      const previous = last
-      frameOnce(now)
-      if (previous !== last || before) {
-        if (display.width !== r.canvas.width || display.height !== r.canvas.height) {
-          display.width = r.canvas.width
-          display.height = r.canvas.height
-        }
-        ctx.drawImage(r.canvas, 0, 0)
-      }
-    }
-    requestAnimationFrame(draw)
-  }
-  requestAnimationFrame(draw)
+  invalidate()
 }
 start().catch((e) => {
   console.error(e)

@@ -1073,6 +1073,181 @@ dialog::backdrop {
     font-size: 9px;
   }
 }
+.diagram .hud,
+.diagram .instrument {
+  text-shadow:
+    0 1px 5px #000,
+    0 0 12px #020508,
+    0 0 25px #020508;
+}
+.diagram#viewport::after {
+  background: linear-gradient(180deg, #040508ca, transparent 23%, transparent 73%, #050609b0);
+}
+#ringsLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.switcher {
+  display: flex;
+  padding: 4px;
+  background: #07080ac9;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.switcher button {
+  flex: 1;
+  min-height: 36px;
+  font-size: 14px;
+  letter-spacing: -0.25px;
+  color: var(--sub);
+  border-radius: 8px;
+  white-space: nowrap;
+  gap: 7px;
+}
+.switcher button:hover {
+  color: white;
+}
+.switcher svg {
+  width: 17px;
+}
+.switcher [aria-pressed='true'] {
+  color: var(--accent);
+  background: #ffb36b1c;
+  box-shadow: inset 0 0 0 1px #ffb36b27;
+}
+.shuffle {
+  margin-left: auto;
+  display: flex;
+  background: #ffffff0b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.shuffle button {
+  min-height: 30px;
+  gap: 6px;
+  padding: 0 10px;
+}
+.shuffle button svg {
+  color: var(--accent);
+}
+.shuffle label {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 29px;
+  border-left: 1px solid var(--line);
+}
+.shuffle select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.shuffle label:focus-within {
+  outline: 2px solid var(--accent);
+}
+.shuffle label svg {
+  width: 14px;
+  pointer-events: none;
+}
+.shuffle button:hover,
+.shuffle label:hover {
+  background: #ffffff09;
+}
+.line .icon {
+  margin-left: 7px;
+}
+.line button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.toggle + .toggle {
+  margin-top: 14px;
+}
+#pathTip {
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.55;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+#legend {
+  display: flex;
+  gap: 18px;
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 104px;
+  white-space: nowrap;
+  color: #f5f5ff;
+  font-size: 13px;
+  text-shadow: 0 1px 5px #000;
+  background: #070910a8;
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+#legend span:before {
+  content: '';
+  display: inline-block;
+  background: var(--ray);
+  box-shadow: 0 0 9px var(--ray);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin: 0 7px 2px 0;
+}
+#legend span {
+  --ray: #56e1df;
+}
+#legend span:nth-child(2) {
+  --ray: #ffad58;
+}
+#legend span:nth-child(3) {
+  --ray: #c09aff;
+}
+.focus #legend {
+  display: none;
+}
+@media (max-width: 800px) {
+  #legend {
+    bottom: 65px;
+    font-size: 11px;
+    gap: 12px;
+  }
+  .switcher {
+    margin-bottom: 10px;
+  }
+  .switcher button {
+    min-height: 37px;
+  }
+}
+@media (min-width: 801px) and (max-height: 910px) {
+  .presets,
+  .controls {
+    padding-block: 14px;
+  }
+  .tile {
+    aspect-ratio: 2.35;
+  }
+  .line {
+    margin-bottom: 9px;
+  }
+  .switcher {
+    margin-bottom: 11px;
+  }
+  .slider {
+    margin-bottom: 12px;
+  }
+  .tabs {
+    margin-bottom: 16px;
+  }
+}
 .focus #physical {
   display: none;
 }

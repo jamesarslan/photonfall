@@ -114,7 +114,38 @@ function software(table: Paths): Renderer {
   const canvas = document.createElement('canvas'),
     c = canvas.getContext('2d')!
   const { sky } = textures(),
-    rgba = sky.getContext('2d')!.getImageData(0, 0, sky.width, sky.height).data
+    sw = sky.width,
+    sh = sky.height
+  const rgba = sky.getContext('2d')!.getImageData(0, 0, sw, sh).data
+  // Only the sampled pixels are needed once the sky has been generated.
+  sky.width = sky.height = 1
+
+  // Store disk hits in small blocks instead of allocating fields for sky
+  // and shadow. Each hit costs 72 bytes. Only one live resolution is kept,
+  // bounded to 310k pixels (under 23 MiB including the RGBA image).
+  const blockSize = 4096
+  function newBlock() {
+    return {
+      offset: new Int32Array(blockSize),
+      star: new Int32Array(blockSize),
+      fields: new Float64Array(blockSize * 8),
+    }
+  }
+  type Cache = {
+    key: string
+    out: ImageData
+    blocks: ReturnType<typeof newBlock>[]
+    count: number
+    phase: number
+  }
+  let cache: Cache | undefined
+
+  function emission(r: number, v: number, gain: number, fade: number, contrast: number) {
+    const f =
+      Math.sin(6 * r + 3 * v) + Math.sin(9 * r + 2 * v) + Math.cos(13.9 * r + v) + 0.3 * Math.cos(23 * r - 3 * v)
+    return gain * Math.exp(0.0074 * contrast * f) * fade
+  }
+
   return {
     canvas,
     mode: 'CPU',
@@ -123,9 +154,64 @@ function software(table: Paths): Renderer {
         canvas.width = w
         canvas.height = h
       }
-      const out = c.createImageData(w, h),
-        data = out.data,
+      // State can mutate in place. Snapshot only inputs affecting these pixels.
+      const key = [
+        w,
+        h,
+        p.gas,
+        p.inclination,
+        p.roll,
+        p.zoom,
+        p.outer,
+        p.edge,
+        p.boost,
+        p.contrast,
+        p.exposure,
+        p.bloom,
+        p.stars,
+        p.palette,
+      ].join(':')
+      const live = w * h <= 310_000
+      if (!live || cache?.out.width !== w || cache.out.height !== h) cache = undefined
+      const out = cache?.out ?? c.createImageData(w, h)
+      const data = out.data,
         pigment = colors(p.palette)
+      const starlight = Float64Array.from({ length: 256 }, (_, i) => (i / 255) ** 2 * p.stars * 0.007)
+
+      function shade(off: number, light: number, mix: number, star: number, ring: number, glow: number) {
+        // Both cutoffs depend on the *current* turbulent brightness. A faint
+        // gas ray can reveal its background star again on a later frame.
+        const aura = (light > 0.1 ? 0.02 : 0.8) * ring + glow
+        const visible = star >= 0 && light < 0.01
+        for (let q = 0; q < 3; q++) {
+          const scene =
+            light * ((1 - mix) * pigment[q] + mix * pigment[6 + q]) +
+            aura * pigment[q + 3] +
+            (visible ? starlight[rgba[star + q] || 0] : 0)
+          data[off + q] = 1 + 254 * Math.sqrt(1 - Math.exp(-p.exposure * scene))
+        }
+      }
+
+      if (cache?.key === key) {
+        if (cache.phase !== phase) {
+          let remaining = cache.count
+          for (const { fields, offset, star } of cache.blocks) {
+            const n = Math.min(remaining, blockSize)
+            for (let i = 0, k = 0; i < n; i++, k += 8) {
+              const v = fields[k + 1] - phase * fields[k + 2]
+              const light = emission(fields[k], v, fields[k + 3], fields[k + 4], p.contrast)
+              shade(offset[i], light, fields[k + 5], star[i], fields[k + 6], fields[k + 7])
+            }
+            remaining -= n
+          }
+          cache.phase = phase
+        }
+        c.putImageData(out, 0, 0)
+        return
+      }
+
+      const blocks = cache?.blocks ?? []
+      let count = 0
       const si = Math.sin(rad * p.inclination),
         ci = Math.cos(rad * p.inclination)
       const a = Math.cos(p.roll * rad),
@@ -138,56 +224,72 @@ function software(table: Paths): Renderer {
             b = Math.sqrt(ix * ix + iy * iy) || 1e-5
           const tx = (a * ix + s * iy) / b,
             ty = (a * iy - s * ix) / b
-          const beta = Math.atan2(ci, -si * ty)
-          const theta = Math.atan2(-si * Math.cos(beta) + ci * ty * Math.sin(beta), tx * Math.sin(beta))
-          let color = 0,
+          let radius = 0,
+            angle = 0,
+            speed = 0,
+            gain = 0,
+            fade = 0,
+            mix = 0,
             light = 0
-          if (p.gas)
+          if (p.gas) {
+            const beta = Math.atan2(ci, -si * ty)
             for (let j = 0; j < 3; j++) {
               const r = 1 / lookup(table, b, beta + j * Math.PI)
               if (r < p.edge || r > p.outer) continue
               const g = Math.sqrt(1 - 3 / r) / (1 + b * tx * si * p.boost * 0.01 * r ** -1.5)
-              const v = theta + j * Math.PI - phase * (6 / r) ** 1.5
-              const f =
-                Math.sin(6 * r + 3 * v) +
-                Math.sin(9 * r + 2 * v) +
-                Math.cos(13.9 * r + v) +
-                0.3 * Math.cos(23 * r - 3 * v)
-              light =
-                2.1 *
-                (p.edge / r) ** 3.6 *
-                g ** 4 *
-                Math.exp(0.0074 * p.contrast * f) *
-                Math.min(1, (r - p.edge) * 4, (p.outer - r) * 0.18)
-              color = Math.min(1, (p.edge / r) * g)
+              const theta = Math.atan2(-si * Math.cos(beta) + ci * ty * Math.sin(beta), tx * Math.sin(beta))
+              radius = r
+              angle = theta + j * Math.PI
+              speed = (6 / r) ** 1.5
+              gain = 2.1 * (p.edge / r) ** 3.6 * g ** 4
+              fade = Math.min(1, (r - p.edge) * 4, (p.outer - r) * 0.18)
+              light = emission(r, angle - phase * speed, gain, fade, p.contrast)
+              mix = Math.min(1, (p.edge / r) * g) ** 2
               break
             }
+          }
           const off = (x + y * w) * 4
-          const phi = lookup(table, b, -1)
+          const moving = live && gain > 0 && fade > 0 && p.contrast !== 0
           let star = -1
-          if (phi > 0 && light < 0.01) {
-            const t = phi - Math.atan(b * 0.036)
-            const ux = Math.sin(t) * tx,
-              uy = Math.cos(t) * si - Math.sin(t) * ci * ty,
-              uz = Math.cos(t) * ci + Math.sin(t) * si * ty
-            const u = Math.floor((0.5 + Math.atan2(ux, uy) / (Math.PI * 2)) * sky.width) % sky.width
-            const v = Math.floor((0.5 - Math.asin(uz) / Math.PI) * sky.height)
-            star = (u + v * sky.width) * 4
+          if (p.stars && (moving || light < 0.01)) {
+            const phi = lookup(table, b, -1)
+            if (phi > 0) {
+              const t = phi - Math.atan(b * 0.036)
+              const ux = Math.sin(t) * tx,
+                uy = Math.cos(t) * si - Math.sin(t) * ci * ty,
+                uz = Math.cos(t) * ci + Math.sin(t) * si * ty
+              const u = Math.floor((0.5 + Math.atan2(ux, uy) / (Math.PI * 2)) * sw) % sw
+              const v = Math.floor((0.5 - Math.asin(uz) / Math.PI) * sh)
+              // A grazing ray can round just outside asin's domain. Preserve
+              // the missing sample instead of storing NaN as sky index zero.
+              if (Number.isFinite(v)) star = (u + v * sw) * 4
+            }
           }
-          const aura = p.gas
-            ? (light > 0.1 ? 0.02 : 0.8) * Math.exp(-Math.abs(b - bc) / Math.max(0.034, 0.65 / k)) +
-              0.00052 * p.bloom * Math.exp(-Math.abs(b - bc) * 0.81)
-            : 0
-          for (let q = 0; q < 3; q++) {
-            const mix = color * color
-            const scene =
-              light * ((1 - mix) * pigment[q] + mix * pigment[6 + q]) +
-              aura * pigment[q + 3] +
-              (star < 0 ? 0 : ((rgba[star + q] || 0) / 255) ** 2 * p.stars * 0.007)
-            data[off + q] = 1 + 254 * Math.sqrt(1 - Math.exp(-p.exposure * scene))
+          const ring = p.gas ? Math.exp(-Math.abs(b - bc) / Math.max(0.034, 0.65 / k)) : 0
+          const glow = p.gas ? 0.00052 * p.bloom * Math.exp(-Math.abs(b - bc) * 0.81) : 0
+          if (moving) {
+            const block = (blocks[Math.floor(count / blockSize)] ??= newBlock())
+            const i = count++ % blockSize,
+              slot = i * 8
+            block.offset[i] = off
+            block.star[i] = star
+            const values = block.fields
+            values[slot] = radius
+            values[slot + 1] = angle
+            values[slot + 2] = speed
+            values[slot + 3] = gain
+            values[slot + 4] = fade
+            values[slot + 5] = mix
+            values[slot + 6] = ring
+            values[slot + 7] = glow
           }
+          shade(off, light, mix, star, ring, glow)
           data[off + 3] = 255
         }
+      if (live) {
+        blocks.length = Math.ceil(count / blockSize)
+        cache = { key, out, blocks, count, phase }
+      }
       c.putImageData(out, 0, 0)
     },
   }

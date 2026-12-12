@@ -2,7 +2,7 @@
 
 Draw light around a black hole. Photonfall is an open-source, browser-based Schwarzschild lensing studio by [James Arslan](https://jamesarslan.com/). Change the camera, inspect individual light paths, mix a color palette and save a clean image. The renderer generates the sky and disk locally.
 
-[Open the studio](https://jamesarslan.com/fun/photonfall/) · [Source](https://github.com/jamesarslan/photonfall) · [MIT license](LICENSE)
+[Open the studio](https://jamesarslan.com/fun/photonfall/) · [Follow light paths](https://jamesarslan.com/fun/photonfall/#paths) · [See the lensed rings](https://jamesarslan.com/fun/photonfall/#rings) · [Source](https://github.com/jamesarslan/photonfall) · [MIT license](LICENSE)
 
 ![Photonfall showing the Ember preset with a luminous disk wrapping around a central shadow](docs/preview.webp)
 
@@ -11,12 +11,24 @@ Draw light around a black hole. Photonfall is an open-source, browser-based Schw
 1. **Start with Ember.** Drag vertically for inclination and sideways for roll. Scroll or pinch to zoom. Try Glacier, Orchid or Eclipse for very different views of the same spacetime.
 2. **Trace a ray.** Turn on the critical curve in View and move over the image. The readout shows the impact parameter `b` and, if present, the radius of the first disk encounter. A ray can cross glowing gas before it reaches the horizon.
 3. **Isolate the lens.** In Disk, turn off the gas. Rotate the view to see multiple images of the same stars. Turn it back on and compare the approaching and receding sides at Doppler strengths of 0% and 100%.
-4. **Make a print.** Use Light to mix exposure, bloom and star brightness. Export a landscape, portrait or square PNG. WebGL adds a 3840 × 2160 option. The preview shows the selected framing. Controls and guides stay out of the image.
+4. **Make a print.** Use Light to mix exposure, bloom and star brightness. Export a landscape, portrait or square PNG. Light paths and WebGL images support 3840 × 2160. The PNG includes the selected rays or rings and omits the controls and critical curve guide.
+
+## Follow the light
+
+In **Light paths**, follow the pulses. Amber rays fall in, turquoise rays escape, and the violet pair approaches the boundary between those outcomes. Raise **Critical proximity** to 100% to see them wind toward the dashed photon orbit. Use **Rays per side** to thin out the field and the speed control to slow the motion.
+
+![Photonfall tracing a family of captured and escaping rays](docs/light-paths.webp)
+
+Switch back to **Image** and enable **Lensed rings**. Gold traces the direct images of four circles in the disk. Cyan traces the secondary images. Hide the gas to see the lines on their own.
+
+Use **Shuffle** to change the whole scene. Its arrow narrows the randomization to the camera, disk, lighting or rays. **Undo shuffle** restores the last scene. A link like [seed 145](https://jamesarslan.com/fun/photonfall/#seed=145&mode=paths) starts from a reproducible mix. Use **Copy link** to include your edits.
 
 | Shortcut | Action |
 | --- | --- |
 | Space | Play or pause |
 | F / Escape | Toggle or leave focus mode |
+| L | Switch between the black hole image and light paths |
+| S | Shuffle using the selected control group |
 | G | Toggle ray inspector and critical curve |
 | R | Restore the selected preset |
 | 1 through 4 | Choose a built-in scene |
@@ -58,6 +70,8 @@ Alternatively publish the whole `dist/` directory to a static web host. Vite use
 All lengths use the gravitational radius `r_g = GM/c²`. The observer is distant, the hole has zero spin and the disk is an equatorial plane. The mass slider is in millions of solar masses. It changes the physical horizon radius and orbital timescale. The field of view is expressed in gravitational radii, so keeping the same zoom preserves the apparent image size.
 
 - **Light paths.** Spherical symmetry confines each null geodesic to a plane. In units with `G = M = c = 1`, set `u = 1/r`. Starting at infinity with `u(0) = 0` and `u′(0) = 1/b`, Rust integrates `u″ = 3u² − u` using fourth-order Runge–Kutta. The table has 1,793 impact parameters, concentrated around the critical value `√27`, and 384 steps over `3π`. One extra row stores the escape direction. The portable solver uses 897 rays on the same grid.
+- **Path diagram.** The diagram plots the ray plane in areal-radius coordinates. It reflects escaping trajectories about a resolved turning point. Rays that have yet to turn at the end of the numerical table stop there. The translucent disk supplies visual context. The pulses illustrate scaled coordinate time and fade near the horizon.
+- **Lensed rings.** For each image position angle, a binary search in the same table solves for the impact parameter that intersects a chosen disk radius at the first or second crossing.
 - **Projection.** The WebGL 2 shader interpolates the table and tests up to three intersections with the disk. It reprojects a seeded star field using the integrated escape angle plus an illustrative perspective adjustment. The CPU renderer uses the first luminous crossing and simplified textures. Rays still winding after the final step have no resolved background contribution.
 - **Scales.** The Schwarzschild horizon is at `2 r_g`, the photon sphere at `3 r_g`, and stable circular matter orbits begin at `6 r_g`. The projected critical curve has radius `3√3 r_g`. The dark region’s apparent boundary also depends on the emitting gas. The displayed circular orbit period at the inner edge is `2π (GM/c³) r^(3/2)` for a distant observer, with `r` measured in gravitational radii.
 - **Light transfer.** At full Doppler strength the disk shading uses `g = sqrt(1 − 3/r) / (1 − ξ r^(−3/2))`, where `ξ` is the axial angular momentum per unit photon energy in the chosen orientation. A `g⁴` factor models bolometric brightness transfer. Lower slider settings reduce the line-of-sight term by design.

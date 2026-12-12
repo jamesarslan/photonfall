@@ -1,5 +1,9 @@
 export const guide = (mode: string) => `
 <p class="intro">You’re looking at a non-rotating black hole. A thin disk of hot gas circles it. Each pixel follows light backwards, from a distant observer toward the disk or a synthetic sky.</p>
+<h3>Two ways to see light bend</h3>
+<p>In Image, turn on Lensed rings under View. The gold lines trace direct images of four circles in the disk. Cyan traces the second image of each circle, where the light travels further around the hole. Switch off the gas to isolate the curves.</p>
+<p>Light paths shows a slice through the center, with rays approaching from one side. Follow a turquoise ray out of view, or watch an amber ray fall in. Raise Critical proximity to bend the violet rays closer to the dashed photon orbit. Camera roll rotates the diagram. Inclination tilts the decorative disk.</p>
+<p>The path view uses areal radius for distance from the center. The pulses illustrate coordinate time at a scaled speed and fade near the horizon. The dashed orbit here and the critical curve in Image represent different distances.</p>
 <h3>Try three experiments</h3>
 <ol>
 <li><strong>See behind the hole.</strong> In View, raise inclination toward 89°. The arch above the dark center is light from the far side of the disk, bent into view. Drag vertically to tilt and horizontally to roll. Pinch or scroll to zoom.</li>
@@ -22,6 +26,6 @@ export const guide = (mode: string) => `
 <li><a href="https://eventhorizontelescope.org/m87-one-year-later-catching-black-holes-turbulent-accretion-flow" target="_blank" rel="noopener">Event Horizon Telescope · M87* turbulence (2025) ↗</a></li>
 </ul>
 <h3>Studio shortcuts</h3>
-<p>Space to pause · F for focus mode · G for the critical curve · R to reset · 1–4 for presets · Arrow keys to tilt and roll · + and − to zoom.</p>
-<p>Save stores one personal preset in this browser. Saving again replaces it. Copy link encodes your scene settings in the URL.</p>
+<p>L to switch views · S to shuffle · Space to pause · F for focus mode · G for the critical curve · R to reset · 1–4 for presets · Arrow keys to tilt and roll · + and − to zoom.</p>
+<p>Shuffle changes the full scene. Use its arrow to change only the camera, disk, light or rays. Undo goes back to the moment before the last shuffle.</p><p>Save stores one personal preset in this browser. Saving again replaces it. Copy link encodes your scene settings in the URL.</p>
 <footer>Made by <a href="https://jamesarslan.com/" target="_blank" rel="noopener">James Arslan</a> · <a href="https://github.com/jamesarslan/photonfall" target="_blank" rel="noopener">Source on GitHub ↗</a> · <a href="./licenses.txt" target="_blank" rel="noopener">Licenses</a></footer>`
