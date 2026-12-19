@@ -2,7 +2,7 @@
 
 Draw light around a black hole. Photonfall is an open-source, browser-based Schwarzschild lensing studio by [James Arslan](https://jamesarslan.com/). Change the camera, inspect individual light paths, mix a color palette and save a clean image. The renderer generates the sky and disk locally.
 
-[Open the studio](https://jamesarslan.com/fun/photonfall/) · [Follow light paths](https://jamesarslan.com/fun/photonfall/#paths) · [See the lensed rings](https://jamesarslan.com/fun/photonfall/#rings) · [Source](https://github.com/jamesarslan/photonfall) · [MIT license](LICENSE)
+[Open the studio](https://jamesarslan.com/fun/photonfall/) · [Follow light paths](https://jamesarslan.com/fun/photonfall/#paths) · [See the lensed rings](https://jamesarslan.com/fun/photonfall/#rings) · [Source](https://github.com/jamesarslan/photonfall) · [MITNC-1.0 license](LICENSE)
 
 ![Photonfall showing the Ember preset with a luminous disk wrapping around a central shadow](docs/preview.webp)
 
@@ -97,4 +97,4 @@ npm run build
 
 Rust tests check the critical orbit, capture, weak-field bending, a conserved quantity and the static host. Node tests load the compiled Wasm, check the crossing geometry and physical readouts, and compare the portable solver against every second Rust ray. See [QA notes](docs/QA.md) for the browser checklist.
 
-The original code is MIT licensed. [Third-party notices](public/licenses.txt) cover the bundled Space Grotesk and IBM Plex Mono fonts and Lucide icons.
+The original code is MITNC-1.0 licensed. [Third-party notices](public/licenses.txt) cover the bundled Space Grotesk and IBM Plex Mono fonts and Lucide icons.
